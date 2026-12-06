@@ -154,6 +154,24 @@ static class Native
     [DllImport("user32.dll")]
     public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO request);
 
+    // Windows 11 24H2+: tells HDR apart from "automatic colour management" (WCG).
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        public uint value; // bit 0 supported, bit 1 active, ...
+        public uint colorEncoding;
+        public uint bitsPerColorChannel;
+        public uint activeColorMode; // 0 SDR, 1 WCG, 2 HDR
+    }
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2 request);
+
+    public const uint OUTPUT_INTERNAL = 0x80000000;
+    public const uint OUTPUT_DISPLAYPORT_EMBEDDED = 11;
+    public const uint OUTPUT_UDI_EMBEDDED = 13;
+
     // ---- gamma ramps (colour warmth on SDR monitors) ----
 
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]

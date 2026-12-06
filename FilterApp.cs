@@ -11,6 +11,7 @@ sealed class FilterApp : ApplicationContext
     readonly Dictionary<string, Overlay> overlays = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, GammaControl> curves = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, string> notes = new(StringComparer.OrdinalIgnoreCase);
+    readonly List<IdentifyWindow> identifying = new();
     readonly ControlForm form;
     readonly NotifyIcon tray;
     readonly System.Windows.Forms.Timer timer;
@@ -50,6 +51,7 @@ sealed class FilterApp : ApplicationContext
         {
             RefreshMonitors();
             foreach (var o in overlays.Values) if (o.Visible) o.KeepOnTop();
+            foreach (var w in identifying) w.KeepOnTop();
             foreach (var c in curves.Values) c.KeepApplied();
         };
         timer.Start();
@@ -65,6 +67,21 @@ sealed class FilterApp : ApplicationContext
     }
 
     public MonitorSetting SettingFor(string key) => settings.For(key);
+
+    // Show each monitor's number on the monitor itself (or just one monitor's).
+    public void Identify(MonitorEntry only = null)
+    {
+        foreach (var w in identifying.ToList()) w.Close();
+        identifying.Clear();
+        foreach (var m in monitors)
+        {
+            if (only != null && !string.Equals(m.Key, only.Key, StringComparison.OrdinalIgnoreCase)) continue;
+            var w = new IdentifyWindow(m, 2500);
+            w.FormClosed += (_, _) => identifying.Remove(w);
+            identifying.Add(w);
+            w.Show();
+        }
+    }
 
     public string NoteFor(string key) => notes.TryGetValue(key, out var n) ? n : "";
 
@@ -125,6 +142,8 @@ sealed class FilterApp : ApplicationContext
             curves[key].Restore();
             curves.Remove(key);
         }
+        var connected = new HashSet<string>(now.Select(m => m.Key), StringComparer.OrdinalIgnoreCase);
+        foreach (var m in now) settings.AdoptIfNew(m.Key, connected);
         foreach (var m in now) Apply(m);
         settings.Save();
         form.Rebuild(now);
@@ -141,7 +160,7 @@ sealed class FilterApp : ApplicationContext
         // Warmth: colour curve where possible (black stays black), otherwise an amber layer.
         var curve = CurveFor(m);
         bool byCurve = false;
-        if (warm && !m.Hdr) byCurve = curve.Set(warmth);
+        if (warm && m.Mode == ColorMode.Sdr) byCurve = curve.Set(warmth);
         else curve.Restore();
 
         Color color = Color.Black;
@@ -150,7 +169,8 @@ sealed class FilterApp : ApplicationContext
 
         notes[m.Key] =
             !warm ? "" :
-            m.Hdr ? "HDR is on, so warmth here uses an amber layer and dark areas get a faint amber glow. Windows Night Light can warm HDR screens without the glow." :
+            m.Mode == ColorMode.Hdr ? "HDR is on, so warmth here uses an amber layer and dark areas get a faint amber glow. Windows Night Light can warm HDR screens without the glow." :
+            m.Mode == ColorMode.Wcg ? "Windows' automatic colour management is on for this monitor, so warmth uses an amber layer and dark areas get a faint amber glow." :
             !byCurve ? "This monitor doesn't accept colour changes, so warmth uses an amber layer and dark areas get a faint amber glow." :
             curve.Limited ? "Windows limits how warm a program can make this monitor, so the warmest settings look alike." :
             "";
@@ -214,6 +234,7 @@ sealed class FilterApp : ApplicationContext
             menu.Items.Add(item);
         }
         menu.Items.Add(new ToolStripMenuItem("All off", null, (_, _) => SetAll(false)));
+        menu.Items.Add(new ToolStripMenuItem("Identify monitors", null, (_, _) => Identify()));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Quit", null, (_, _) => Quit()));
     }
@@ -240,6 +261,7 @@ sealed class FilterApp : ApplicationContext
         if (quitting) return;
         quitting = true;
         timer.Stop();
+        foreach (var w in identifying.ToList()) w.Close();
         RestoreCurves();
         tray.Visible = false;
         tray.Dispose();

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Checks the monitor naming/ordering logic against many monitor setups, without the hardware. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <RootNamespace>NoxScreenFilter</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../Monitors.cs" />
+    <Compile Include="../Native.cs" />
+    <Compile Include="../Settings.cs" />
+    <Compile Include="../Warmth.cs" />
+  </ItemGroup>
+
+</Project>

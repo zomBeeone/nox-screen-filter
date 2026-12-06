@@ -17,8 +17,12 @@ sealed class ControlForm : Form
     }
 
     readonly FilterApp app;
+    readonly MonitorMap map;
+    readonly Label mapHint;
+    readonly Panel scroller;
     readonly FlowLayoutPanel monitorPanel;
     readonly CheckBox startup;
+    readonly Button identify;
     readonly List<Row> rows = new();
     bool syncing;
 
@@ -48,6 +52,23 @@ sealed class ControlForm : Form
             Location = Point.Empty,
         };
 
+        map = new MonitorMap
+        {
+            Size = new Size(LogicalToDeviceUnits(420), LogicalToDeviceUnits(110)),
+            Margin = new Padding(0, 0, 0, 2),
+        };
+        map.MonitorClicked += m => app.Identify(m);
+        root.Controls.Add(map);
+
+        mapHint = new Label
+        {
+            Text = "Click a monitor to see which screen it is.",
+            AutoSize = true,
+            ForeColor = Grey,
+            Margin = new Padding(3, 0, 3, 8),
+        };
+        root.Controls.Add(mapHint);
+
         monitorPanel = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.TopDown,
@@ -55,8 +76,12 @@ sealed class ControlForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Margin = Padding.Empty,
+            Location = Point.Empty,
         };
-        root.Controls.Add(monitorPanel);
+        // With many monitors the list scrolls instead of growing past the screen.
+        scroller = new Panel { AutoScroll = true, Margin = Padding.Empty };
+        scroller.Controls.Add(monitorPanel);
+        root.Controls.Add(scroller);
 
         startup = new CheckBox { Text = "Start with Windows", AutoSize = true, Margin = new Padding(3, 10, 3, 3) };
         try { startup.Checked = StartWithWindows.IsOn; } catch { }
@@ -80,9 +105,12 @@ sealed class ControlForm : Form
         var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
         var allOff = new Button { Text = "All off", AutoSize = true };
         allOff.Click += (_, _) => app.SetAll(false);
+        identify = new Button { Text = "Identify monitors", AutoSize = true };
+        identify.Click += (_, _) => app.Identify();
         var quit = new Button { Text = "Quit", AutoSize = true };
         quit.Click += (_, _) => app.Quit();
         buttons.Controls.Add(allOff);
+        buttons.Controls.Add(identify);
         buttons.Controls.Add(quit);
         root.Controls.Add(buttons);
 
@@ -183,8 +211,60 @@ sealed class ControlForm : Form
         if (monitors.Count == 0)
             monitorPanel.Controls.Add(new Label { Text = "No monitors found.", AutoSize = true });
 
+        map.SetMonitors(monitors, app.SettingFor);
+        map.Visible = mapHint.Visible = monitors.Count > 1; // one monitor needs no map
+        identify.Visible = monitors.Count > 1;
         SyncValues();
         ResumeLayout(true);
+        FitScroller();
+    }
+
+    // The screen the window is on, or (before it opens) the one it will open on: Windows centres it
+    // on the screen with the mouse.
+    Screen HomeScreen() => Visible ? Screen.FromControl(this) : Screen.FromPoint(Cursor.Position);
+
+    // Make the whole window fit the screen: the monitor list scrolls if there are too many monitors.
+    void FitScroller()
+    {
+        var want = monitorPanel.GetPreferredSize(Size.Empty);
+        map.Width = Math.Max(want.Width, LogicalToDeviceUnits(300));
+        scroller.Size = want;
+        PerformLayout();
+
+        var area = HomeScreen().WorkingArea;
+        int over = Height - (area.Height - LogicalToDeviceUnits(16));
+        if (over > 0)
+        {
+            int h = Math.Max(LogicalToDeviceUnits(200), want.Height - over);
+            scroller.Size = new Size(want.Width + SystemInformation.VerticalScrollBarWidth, h);
+            PerformLayout();
+        }
+        KeepOnScreen();
+    }
+
+    void KeepOnScreen()
+    {
+        if (!Visible) return;
+        var area = Screen.FromControl(this).WorkingArea;
+        int x = Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width));
+        int y = Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height));
+        if (x != Left || y != Top) Location = new Point(x, y);
+    }
+
+    string lastScreen = "";
+
+    protected override void OnMove(EventArgs e)
+    {
+        base.OnMove(e);
+        if (!Visible) return;
+        string now = Screen.FromControl(this).DeviceName;
+        if (now != lastScreen) { lastScreen = now; BeginInvoke(FitScroller); }
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        BeginInvoke(FitScroller);
     }
 
     static string DimText(int v) => v + "%";
@@ -207,11 +287,17 @@ sealed class ControlForm : Form
             r.Note.Visible = note.Length > 0;
         }
         syncing = false;
+        map.Invalidate();
     }
 
     public void ShowAndFocus()
     {
-        if (!Visible) Show();
+        if (!Visible)
+        {
+            FitScroller();
+            Show();
+            FitScroller();
+        }
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
         BringToFront();

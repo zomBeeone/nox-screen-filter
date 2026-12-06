@@ -20,13 +20,43 @@ sealed class Settings
     public bool CurveApplied;
 
     static string AppData => Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+#if DEBUG
+    static string FilePath => Path.Combine(AppData, "NoxScreenFilter-dev", "settings.txt");
+    static string OldFilePath => FilePath;
+#else
     static string FilePath => Path.Combine(AppData, "NoxScreenFilter", "settings.txt");
     static string OldFilePath => Path.Combine(AppData, "ScreenDimmer", "settings.txt"); // name before 1.0
+#endif
 
     public MonitorSetting For(string key)
     {
         if (!map.TryGetValue(key, out var s)) { s = new MonitorSetting(); map[key] = s; }
         return s;
+    }
+
+    // A monitor plugged into another port gets a new id. If we have nothing for it yet,
+    // take the settings of the same model that isn't connected now.
+    public void AdoptIfNew(string key, ICollection<string> connected)
+    {
+        if (map.ContainsKey(key)) return;
+        string hw = HardwareId(key);
+        if (hw == null) return;
+        foreach (var kv in map)
+        {
+            if (!connected.Contains(kv.Key) && HardwareId(kv.Key) == hw)
+            {
+                map[key] = new MonitorSetting { Enabled = kv.Value.Enabled, Level = kv.Value.Level, Warmth = kv.Value.Warmth };
+                return;
+            }
+        }
+    }
+
+    // \\?\DISPLAY#SAM78CF#5&3a0891e5&0&UID24836#{...} -> "SAM78CF" (maker + model code from the monitor)
+    public static string HardwareId(string key)
+    {
+        if (!key.StartsWith(@"\\?\DISPLAY#", StringComparison.OrdinalIgnoreCase)) return null;
+        var parts = key.Split('#');
+        return parts.Length > 2 && parts[1].Length > 0 ? parts[1].ToUpperInvariant() : null;
     }
 
     public static Settings Load()
@@ -70,8 +100,13 @@ sealed class Settings
 static class StartWithWindows
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+#if DEBUG
+    const string Name = "NoxScreenFilter-dev";
+    const string OldName = "NoxScreenFilter-dev-old";
+#else
     const string Name = "NoxScreenFilter";
     const string OldName = "ScreenDimmer";
+#endif
 
     static string Command => "\"" + Environment.ProcessPath + "\" /tray";
 

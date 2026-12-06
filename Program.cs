@@ -2,12 +2,17 @@ namespace NoxScreenFilter;
 
 static class Program
 {
-    public const string ShowEventName = @"Local\NoxScreenFilter.Show";
+#if DEBUG
+    const string Id = "NoxScreenFilter.Dev"; // test builds run beside the real app without touching it
+#else
+    const string Id = "NoxScreenFilter";
+#endif
+    public const string ShowEventName = @"Local\" + Id + ".Show";
 
     [STAThread]
     static void Main(string[] args)
     {
-        using var mutex = new Mutex(true, @"Local\NoxScreenFilter.Running", out bool firstCopy);
+        using var mutex = new Mutex(true, @"Local\" + Id + ".Running", out bool firstCopy);
         if (!firstCopy)
         {
             // Already running: ask that copy to open its window, then leave.
